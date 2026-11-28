@@ -1,0 +1,7 @@
+name busted
+speed 5 loop 0 0
+# pitch wave volume effect
+30 4 6 0
+30 4 0 0
+30 4 6 0
+24 4 6 5

@@ -21,6 +21,13 @@ const SKY = 0, MIST = 18   // black sky overhead, dark purple mist at the horizo
 const GLOW = 9             // the orange city glow far below the rooftops
 const GLOW_DEPTH = 16      // how far below the current roof it sits
 const NEONS = [14, 12, 11, 10, 8]
+// the police drone: it flies a bit slower than you, so it falls back while you run cleanly
+// and catches up when you snag on something
+const DRONE_START = 2.5    // blocks behind you at the start (in view)
+const DRONE_MAX = 10       // the furthest back it drops (out of view past about 6.5)
+const DRONE_PACE = 0.9     // its speed as a share of yours
+const DRONE_WARN = 6       // closer than this: siren and a warning on screen
+const CAUGHT = 0.6         // this close and you're caught
 
 // cart maps: building types. top = roof height at the front, end = roof height at the back
 const RUNWAY = { m: 0, w: 10, d: 40, top: 10, end: 10 }
@@ -39,6 +46,8 @@ let active = []    // placed buildings: { t, m, x0, z0, roof, neon }
 let last           // the building placed furthest ahead
 let state, p, vy, onGround, airFrames, holdT, buffer, speed, travelled
 let groundY, camX, camY, deadT, best, frame
+let drone        // { gap: blocks behind the player, x, y }
+let cause        // 'fell' or 'caught'
 
 function _init() {
   for (let i = 0; i < TYPES.length; i++) {
@@ -59,6 +68,8 @@ function reset() {
   last = place(RUNWAY, pool.runway.pop(), -5, -10, 0)
   fill()
   camX = 0; camY = 0; deadT = 0; frame = 0
+  drone = { gap: DRONE_START, x: 0, y: 1.8 + DRONE_START * 0.4, z: -DRONE_START }
+  cause = null
   state = 'title'
 }
 
@@ -122,14 +133,17 @@ function _update() {
   }
   if (state == 'dead') {
     deadT++
-    vy -= G; p.y += vy; p.z += speed * 0.5   // keep falling, no collision
+    if (cause == 'fell') { vy -= G; p.y += vy; p.z += speed * 0.5 }   // keep falling, no collision
+    else drone.gap = max(1, drone.gap - 0.05)                          // the drone settles just behind you
+    moveDrone()
     if (deadT > 45 && jumpPressed()) reset()
     return
   }
 
   // forward, faster the further you go
   speed = min(SPEED_MAX, SPEED0 + travelled * SPEED_GAIN)
-  p.z += speed; travelled += speed
+  let z0 = p.z
+  p.z += speed
   p.x -= stick(0)[0] * STEER   // +x is screen-left with the camera looking down +z
 
   // jumping: coyote time and a small input buffer make it feel fair
@@ -156,14 +170,42 @@ function _update() {
   } else airFrames++
   if (ny < -0.5 && vy > 0) vy = 0   // bonked a ceiling
 
+  // how far you really got this frame: less than speed when a box or wall holds you back
+  let moved = max(0, p.z - z0)
+  travelled += moved
+  drone.gap = min(DRONE_MAX, drone.gap + moved - speed * DRONE_PACE)
+  moveDrone()
+  if (drone.gap < DRONE_WARN && frame % 24 == 0) sfx(5, 3)
+  if (drone.gap < CAUGHT) { die('caught'); return }
+
   // fell between buildings
-  if (p.y < groundY - 5) {
-    state = 'dead'; sfx(2)
-    let m = flr(travelled)
-    if (m > best) { best = m; save({ best }) }
-  }
+  if (p.y < groundY - 5) die('fell')
 
   fill(); cull()
+}
+
+function die(why) {
+  state = 'dead'; cause = why
+  sfx(why == 'fell' ? 2 : 6)
+  let m = flr(travelled)
+  if (m > best) { best = m; save({ best }) }
+}
+
+function moveDrone() {
+  drone.x = lerp(drone.x, p.x, 0.06)
+  // higher the further back it is, so it swoops in over the camera rather than through the view
+  drone.y = lerp(drone.y, groundY + 1.8 + drone.gap * 0.4, 0.15)
+  if (!(state == 'dead' && cause == 'fell')) drone.z = p.z - drone.gap   // after a fall it hovers where it was
+}
+
+// the highest roof straight below the player, or null over a gap
+function groundBelow() {
+  let best = null
+  for (let b of active) {
+    let [t, , , , , , , d] = mray(b.m, p.x, p.y, p.z, 0, -1, 0, 40)
+    if (t && (best == null || d < best)) best = d
+  }
+  return best == null ? null : p.y - best
 }
 
 function _draw() {
@@ -190,6 +232,30 @@ function _draw() {
   pal(); outline()
   fog()
 
+  // the shadow: a dithered dark disc on the roof below, smaller the higher you are
+  let gy = groundBelow()
+  if (gy != null && !(state == 'dead' && cause == 'fell')) {
+    let s = mid(0.3, 0.9 - (p.y - R - gy) * 0.08, 0.9)
+    fillp(0.35, -1)
+    vox(4, p.x, gy + 0.02, p.z, 0, 0, 0, s, 0.1, s)
+    fillp()
+  }
+
+  // the drone: bobbing, siren flashing, tilted forward like it's chasing
+  let dy = drone.y + sin(frame / 50) * 0.12
+  if (drone.gap < DRONE_WARN) {
+    // searchlight: a few lines from the pod to a ring around the runner's feet
+    let fy = gy != null ? gy : p.y - R
+    for (let i = 0; i < 8; i++) {
+      let a = i / 8 + frame / 200
+      line3(drone.x, dy + 0.1, drone.z, p.x + cos(a) * 0.7, fy + 0.03, p.z + sin(a) * 0.7, i % 2 ? 10 : 23)
+    }
+  }
+  if (flr(frame / 8) % 2) { pal(8, 12); pal(12, 8) }
+  outline(0, false)
+  vox(3, drone.x, dy, drone.z, -0.04, 0, 0, 1.05)
+  pal()
+
   // the runner
   let f = onGround ? [0, 1][flr(frame / 6) % 2] : 2
   if (state == 'title') f = 0
@@ -207,8 +273,10 @@ function _draw() {
     printc('O / X to run and jump', 104, 7, 0)
     printc('hold to jump higher', 118, 6, 0)
   }
+  if (state == 'run' && drone.gap < DRONE_WARN && flr(frame / 10) % 2)
+    printc('! DRONE !', 236, 8, 0)
   if (state == 'dead') {
-    printc('YOU FELL', 80, 8, 0, 2)
+    printc(cause == 'fell' ? 'YOU FELL' : 'BUSTED', 80, 8, 0, 2)
     printc(`${m}m`, 108, 7, 0)
     if (deadT > 45) printc('O / X to try again', 126, 6, 0)
   }

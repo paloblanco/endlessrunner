@@ -1,0 +1,7 @@
+name siren
+speed 4 loop 0 0
+# pitch wave volume effect
+40 1 2 1
+46 1 2 1
+40 1 2 1
+46 1 1 5

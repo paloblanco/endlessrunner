@@ -103,3 +103,23 @@ sfx(1,"land",2,[(14,6,4,0),(10,6,2,5)])
 sfx(2,"fall",6,[(36,2,6,1),(30,2,6,1),(24,2,5,1),(18,2,5,1),(12,2,4,1),(6,2,3,5)])
 sfx(3,"step",1,[(8,6,1,5)])
 sfx(4,"start",3,[(29,4,5,0),(33,4,5,0),(36,4,5,0),(41,4,5,5)])
+
+# ---------- drone + shadow ----------
+drone = [
+    (2,5,2,3,2,5,5),      # body
+    (3,4,1,1,3,4,0),      # camera pod underneath
+    (3,4,1,1,5,5,8),      # red eye at the front of the pod
+    (2,2,4,4,3,3,8),      # siren lights on top: red left...
+    (5,5,4,4,3,3,12),     # ...blue right (swapped with pal to flash)
+    (0,1,3,3,0,1,1),(6,7,3,3,0,1,1),(0,1,3,3,6,7,1),(6,7,3,3,6,7,1),   # arms
+    (0,1,4,4,0,1,6),(6,7,4,4,0,1,6),(0,1,4,4,6,7,6),(6,7,4,4,6,7,6),   # rotors
+]
+vox(3,"drone",drone)
+# shadow: a flat round disc, one voxel thick, squashed further when drawn
+disc = []
+for z in range(8):
+    for x in range(8):
+        if (x-3.5)**2+(z-3.5)**2 <= 13: disc.append((x,x,0,0,z,z,0))
+vox(4,"shadow",disc)
+sfx(5,"siren",4,[(40,1,2,1),(46,1,2,1),(40,1,2,1),(46,1,1,5)])
+sfx(6,"busted",5,[(30,4,6,0),(30,4,0,0),(30,4,6,0),(24,4,6,5)])

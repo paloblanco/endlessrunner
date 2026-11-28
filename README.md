@@ -4,7 +4,7 @@ An endless rooftop runner made in [BLOCKO3D](https://github.com/paloblanco/block
 
 ![screenshot](screenshot.png)
 
-Run across a city at night, jumping from roof to roof. You speed up as you go, and the gaps get wider. One life: fall and it's over.
+Run across a city at night, jumping from roof to roof. You speed up as you go, and the gaps get wider. A police drone is on your tail: run cleanly and it falls behind, but snag on a rooftop box or wall and it closes in. One life: fall or get caught and it's over.
 
 **Play it:** https://paloblanco.github.io/endlessrunner/
 
