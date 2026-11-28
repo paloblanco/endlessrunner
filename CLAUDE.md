@@ -31,3 +31,4 @@ and saves, `b3d unpack <cart> .` brings their changes back into this folder.
 - `tools/autopilot.js` plays the game for headless tests:
   `b3d run . --frames 15000 --skip-draw --seed 2 --eval "$(cat tools/autopilot.js)" --watch "flr(travelled)" --every 3000`
 - Gotcha: `+x` is screen-left with the camera looking down `+z`, so steering subtracts.
+- The repo root is also the GitHub Pages site: `index.html`, `neon-runner.js`, `sw.js`, `manifest.webmanifest` and the icons are made by `b3d export` (don't edit them). After any change to the game, run `sh tools/publish.sh` and commit what it rewrites.

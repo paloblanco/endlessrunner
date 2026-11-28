@@ -6,6 +6,8 @@ An endless rooftop runner made in [BLOCKO3D](https://github.com/paloblanco/block
 
 Run across a city at night, jumping from roof to roof. You speed up as you go, and the gaps get wider. One life: fall and it's over.
 
+**Play it:** https://paloblanco.github.io/endlessrunner/
+
 ## Controls
 
 - **Left / right**: steer
@@ -15,6 +17,7 @@ Run across a city at night, jumping from roof to roof. You speed up as you go, a
 
 - In the IDE: open `neonrunner.b3d.json`.
 - From a terminal: `b3d serve .` plays it in your browser and reloads on every save. After editing the folder, `b3d pack . --out neonrunner.b3d.json` rebuilds the cart.
+- Updating the web version: `sh tools/publish.sh` rebuilds the cart and the playable files at the repo root (`index.html`, `neon-runner.js` and the app files), which GitHub Pages serves. Commit and push them.
 
 ## How it works
 
