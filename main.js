@@ -1,0 +1,222 @@
+// neon runner: an endless rooftop runner
+// Hold left/right to steer, O or X to jump (hold for higher, let go to drop faster).
+
+// ---------- tuning ----------
+const R = 0.3              // player collision radius
+const SPEED0 = 0.16        // forward speed at the start, blocks per frame
+const SPEED_MAX = 0.34
+const SPEED_GAIN = 0.0001  // extra speed per block travelled
+const STEER = 0.13         // sideways speed
+const JUMP_V = 0.22        // jump launch speed
+const G_HOLD = 0.007       // gravity while rising with jump held...
+const HOLD_FRAMES = 20     // ...for at most this many frames
+const G = 0.016            // normal gravity
+const G_RELEASE = 0.024    // gravity once jump is let go (falls faster)
+const COYOTE = 6           // frames you can still jump after running off an edge
+const BUFFER = 6           // frames a jump press is remembered before landing
+const SPAWN_AHEAD = 70     // buildings appear this far ahead (past the fog)
+const DESPAWN_BEHIND = 10  // and go away this far behind
+const FOG_NEAR = 26, FOG_FAR = 50
+const SKY = 0, MIST = 18   // black sky overhead, dark purple mist at the horizon
+const GLOW = 9             // the orange city glow far below the rooftops
+const GLOW_DEPTH = 16      // how far below the current roof it sits
+const NEONS = [14, 12, 11, 10, 8]
+
+// cart maps: building types. top = roof height at the front, end = roof height at the back
+const RUNWAY = { m: 0, w: 10, d: 40, top: 10, end: 10 }
+const TYPES = [
+  { m: 1, w: 8,  d: 16, top: 10, end: 10 },
+  { m: 2, w: 6,  d: 26, top: 10, end: 10 },
+  { m: 3, w: 12, d: 12, top: 10, end: 10 },
+  { m: 4, w: 9,  d: 18, top: 10, end: 10 },
+  { m: 5, w: 9,  d: 20, top: 10, end: 11 },
+  { m: 6, w: 5,  d: 10, top: 10, end: 10 },
+]
+const COPIES = 3
+
+let pool = []      // pool[type index] = free map copies; RUNWAY uses pool.runway
+let active = []    // placed buildings: { t, m, x0, z0, roof, neon }
+let last           // the building placed furthest ahead
+let state, p, vy, onGround, airFrames, holdT, buffer, speed, travelled
+let groundY, camX, camY, deadT, best, frame
+
+function _init() {
+  for (let i = 0; i < TYPES.length; i++) {
+    pool[i] = []
+    for (let c = 0; c < COPIES; c++) pool[i].push(map_copy(TYPES[i].m))
+  }
+  pool.runway = [map_copy(RUNWAY.m)]
+  best = (load() || { best: 0 }).best
+  reset()
+}
+
+function reset() {
+  for (let b of active) free(b)
+  active = []
+  p = { x: 0, y: R, z: 0 }
+  vy = 0; onGround = true; airFrames = 0; holdT = 0; buffer = 0
+  speed = SPEED0; travelled = 0; groundY = 0
+  last = place(RUNWAY, pool.runway.pop(), -5, -10, 0)
+  fill()
+  camX = 0; camY = 0; deadT = 0; frame = 0
+  state = 'title'
+}
+
+// ---------- buildings ----------
+function place(t, m, x0, z0, roof) {
+  map_set_pos(m, [x0, roof - t.top, z0])
+  let b = { t, m, x0, z0, roof, neon: rnd(NEONS) }
+  active.push(b)
+  return b
+}
+
+function free(b) {
+  if (b.t == RUNWAY) pool.runway.push(b.m)
+  else pool[TYPES.indexOf(b.t)].push(b.m)
+}
+
+// how far a full, held jump carries you at speed s (about 45 frames in the air)
+function airDist(s) { return s * 45 }
+
+function nextBuilding() {
+  // pick a type that still has a free copy
+  let ti = flr(rnd(TYPES.length))
+  for (let k = 0; k < TYPES.length && pool[ti].length == 0; k++) ti = (ti + 1) % TYPES.length
+  let t = TYPES[ti]
+  let prevRoof = last.roof + (last.t.end - last.t.top)
+  // roof height change: down 2 to up 1, kept within a band
+  let dy = mid(-4, prevRoof + flr(rnd(4)) - 2, 4) - prevRoof
+  // the gap grows with distance: a bigger share of what a full jump can clear
+  let k = mid(0.3, 0.3 + travelled / 2500, 0.62) + rnd(0.1)
+  if (dy > 0) k *= 0.6
+  if (dy < 0) k += 0.05 * -dy
+  let gap = max(3, airDist(speed) * k)
+  // drift sideways, staying in a corridor
+  let pcx = last.x0 + last.t.w / 2
+  let cx = mid(-7, pcx * 0.85 + rnd(8) - 4, 7)   // the pull to the middle keeps it from wandering off
+  let x0 = flr(cx - t.w / 2 + 0.5)
+  let z0 = last.z0 + last.t.d + gap
+  last = place(t, pool[ti].pop(), x0, z0, prevRoof + dy)
+}
+
+function fill() {
+  while (last.z0 + last.t.d < p.z + SPAWN_AHEAD) nextBuilding()
+}
+
+function cull() {
+  for (let i = active.length - 1; i >= 0; i--) {
+    let b = active[i]
+    if (b.z0 + b.t.d < p.z - DESPAWN_BEHIND) { free(b); active.splice(i, 1) }
+  }
+}
+
+// ---------- game loop ----------
+function jumpHeld() { return btn(4) || btn(5) }
+function jumpPressed() { return btnp(4) || btnp(5) }
+
+function _update() {
+  frame++
+  if (state == 'title') {
+    if (jumpPressed()) { state = 'run'; sfx(4) }
+    return
+  }
+  if (state == 'dead') {
+    deadT++
+    vy -= G; p.y += vy; p.z += speed * 0.5   // keep falling, no collision
+    if (deadT > 45 && jumpPressed()) reset()
+    return
+  }
+
+  // forward, faster the further you go
+  speed = min(SPEED_MAX, SPEED0 + travelled * SPEED_GAIN)
+  p.z += speed; travelled += speed
+  p.x -= stick(0)[0] * STEER   // +x is screen-left with the camera looking down +z
+
+  // jumping: coyote time and a small input buffer make it feel fair
+  if (jumpPressed()) buffer = BUFFER
+  else if (buffer > 0) buffer--
+  if (buffer > 0 && airFrames <= COYOTE && vy <= 0) {
+    vy = JUMP_V; holdT = 0; buffer = 0; airFrames = COYOTE + 1; sfx(0)
+  }
+  let g = G
+  if (vy > 0 && jumpHeld() && holdT < HOLD_FRAMES) { g = G_HOLD; holdT++ }
+  else if (!jumpHeld()) g = G_RELEASE
+  vy = max(vy - g, -0.6)
+  p.y += vy
+
+  // collide with every placed building
+  let wasGround = onGround
+  let [x, y, z, nx, ny, nz, gm] = mpush(active.map(b => b.m), p.x, p.y, p.z, R)
+  p.x = x; p.y = y; p.z = z
+  onGround = gm >= 0 && ny > 0.5 && vy <= 0
+  if (onGround) {
+    vy = 0; airFrames = 0; groundY = p.y - R
+    if (!wasGround) sfx(1)
+    else if (frame % 14 == 0) sfx(3)
+  } else airFrames++
+  if (ny < -0.5 && vy > 0) vy = 0   // bonked a ceiling
+
+  // fell between buildings
+  if (p.y < groundY - 5) {
+    state = 'dead'; sfx(2)
+    let m = flr(travelled)
+    if (m > best) { best = m; save({ best }) }
+  }
+
+  fill(); cull()
+}
+
+function _draw() {
+  // camera: behind and above, easing sideways and to the current roof height
+  if (state != 'dead') {
+    camX = lerp(camX, p.x, 0.12)
+    camY = lerp(camY, groundY, 0.08)
+  }
+  let cz = state == 'dead' ? deadZ() : p.z
+  cam_set_fov(0.24 + (speed - SPEED0) * 0.35)   // widens as you speed up
+  cam_set_pos([camX, camY + 4, cz - 6])
+  cam_set_lookat([camX, camY + 0.5, cz + 9])
+
+  bg(SKY, MIST)
+  // the glow: one huge orange slab far below, fading into the mist at the horizon
+  fog(MIST, 30, 140)
+  cube(camX, camY - GLOW_DEPTH - 1000, cz, 2000, GLOW)
+  fog(MIST, FOG_NEAR, FOG_FAR)
+  for (let b of active) {
+    pal(14, b.neon)
+    outline(b.neon, false)   // neon silhouette; fogged pixels get none, so far ones stay soft
+    map(b.m)
+  }
+  pal(); outline()
+  fog()
+
+  // the runner
+  let f = onGround ? [0, 1][flr(frame / 6) % 2] : 2
+  if (state == 'title') f = 0
+  outline(0, false)
+  vox(f, p.x, p.y - R, p.z, 0, 0, 0, 1.1)
+  outline()
+
+  // HUD
+  let m = flr(travelled)
+  print(`${m}m`, 4, 4, 7, 0)
+  let bs = `best ${max(best, m)}m`
+  print(bs, 252 - textw(bs), 4, 10, 0)
+  if (state == 'title') {
+    printc('NEON RUNNER', 70, 14, 0, 2)
+    printc('O / X to run and jump', 104, 7, 0)
+    printc('hold to jump higher', 118, 6, 0)
+  }
+  if (state == 'dead') {
+    printc('YOU FELL', 80, 8, 0, 2)
+    printc(`${m}m`, 108, 7, 0)
+    if (deadT > 45) printc('O / X to try again', 126, 6, 0)
+  }
+}
+
+// the camera holds where you fell
+let _deadZ = null
+function deadZ() {
+  if (deadT <= 1 || _deadZ == null) _deadZ = p.z
+  return _deadZ
+}

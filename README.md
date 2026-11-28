@@ -1,0 +1,23 @@
+# Neon Runner
+
+An endless rooftop runner made in [BLOCKO3D](https://github.com/paloblanco/blocko3d) by Palo Blanco Games.
+
+![screenshot](screenshot.png)
+
+Run across a city at night, jumping from roof to roof. You speed up as you go, and the gaps get wider. One life: fall and it's over.
+
+## Controls
+
+- **Left / right**: steer
+- **O or X** (Z / X keys): jump. Hold for a higher jump; let go to drop faster.
+
+## Playing and editing
+
+- In the IDE: open `neonrunner.b3d.json`.
+- From a terminal: `b3d serve .` plays it in your browser and reloads on every save. After editing the folder, `b3d pack . --out neonrunner.b3d.json` rebuilds the cart.
+
+## How it works
+
+- Each building type is its own map (`maps/`). Copies are dropped in past the fog line ahead of you and taken away once they're behind the camera.
+- Each new gap is a share of how far a full jump carries you at your current speed, so gaps grow with you but stay clearable.
+- The orange glow below the city is one huge `cube` far under the rooftops; the base tile of every building dithers down into the same orange.

@@ -1,0 +1,12 @@
+{
+  "name": "neon runner",
+  "maps": [
+    { "name": "runway",  "size": [10, 10, 40], "origin": [0, 0, 0] },
+    { "name": "block",   "size": [8, 10, 16],  "origin": [0, 0, 0] },
+    { "name": "long",    "size": [6, 10, 26],  "origin": [0, 0, 0] },
+    { "name": "wide",    "size": [12, 10, 12], "origin": [0, 0, 0] },
+    { "name": "ac-roof", "size": [9, 11, 18],  "origin": [0, 0, 0] },
+    { "name": "stepped", "size": [9, 11, 20],  "origin": [0, 0, 0] },
+    { "name": "tower",   "size": [5, 10, 10],  "origin": [0, 0, 0] }
+  ]
+}

@@ -1,0 +1,5 @@
+name land
+speed 2 loop 0 0
+# pitch wave volume effect
+14 6 4 0
+10 6 2 5
