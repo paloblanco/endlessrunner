@@ -5111,6 +5111,7 @@ const COYOTE = 6           // frames you can still jump after running off an edg
 const BUFFER = 6           // frames a jump press is remembered before landing
 const SPAWN_AHEAD = 70     // buildings appear this far ahead (past the fog)
 const DESPAWN_BEHIND = 10  // and go away this far behind
+const CAM_BACK = 4.5, CAM_UP = 3.3   // camera position behind and above the runner
 const FOG_NEAR = 26, FOG_FAR = 50
 const SKY = 0, MIST = 18   // black sky overhead, dark purple mist at the horizon
 const GLOW = 9             // the orange city glow far below the rooftops
@@ -5118,10 +5119,10 @@ const GLOW_DEPTH = 16      // how far below the current roof it sits
 const NEONS = [14, 12, 11, 10, 8]
 // the police drone: it flies a bit slower than you, so it falls back while you run cleanly
 // and catches up when you snag on something
-const DRONE_START = 2.5    // blocks behind you at the start (in view)
+const DRONE_START = 1.8    // blocks behind you at the start (in view)
 const DRONE_MAX = 10       // the furthest back it drops (out of view past about 6.5)
 const DRONE_PACE = 0.9     // its speed as a share of yours
-const DRONE_WARN = 6       // closer than this: siren and a warning on screen
+const DRONE_WARN = 6       // closer than this: siren and searchlight
 const CAUGHT = 0.6         // this close and you're caught
 
 // cart maps: building types. top = roof height at the front, end = roof height at the back
@@ -5134,13 +5135,16 @@ const TYPES = [
   { m: 5, w: 9,  d: 20, top: 10, end: 11 },
   { m: 6, w: 5,  d: 10, top: 10, end: 10 },
 ]
-const COPIES = 3
+const COPIES = 4
+const CORRIDOR = 14       // buildings stay within this many blocks of x = 0
+const SWAY = 8            // how far a building may shift sideways from the last one (before the reach check)
+const PAIR_CHANCE = 0.2   // chance of two buildings side by side: parallel paths
 
 let pool = []      // pool[type index] = free map copies; RUNWAY uses pool.runway
 let active = []    // placed buildings: { t, m, x0, z0, roof, neon }
 let last           // the building placed furthest ahead
 let state, p, vy, onGround, airFrames, holdT, buffer, speed, travelled
-let groundY, camX, camY, deadT, best, frame
+let groundY, camX, camY, camPos = [0, 0, 0], deadT, best, frame
 let drone        // { gap: blocks behind the player, x, y }
 let cause        // 'fell' or 'caught'
 
@@ -5185,9 +5189,12 @@ function free(b) {
 function airDist(s) { return s * 45 }
 
 function nextBuilding() {
-  // pick a type that still has a free copy
+  // a pair needs two free copies of one type, and never comes right after another pair
+  let pair = rnd(1) < PAIR_CHANCE && last.t != RUNWAY && !last.span
+  let need = pair ? 2 : 1
   let ti = flr(rnd(TYPES.length))
-  for (let k = 0; k < TYPES.length && pool[ti].length == 0; k++) ti = (ti + 1) % TYPES.length
+  for (let k = 0; k < TYPES.length && pool[ti].length < need; k++) ti = (ti + 1) % TYPES.length
+  if (pool[ti].length < need) pair = false
   let t = TYPES[ti]
   let prevRoof = last.roof + (last.t.end - last.t.top)
   // roof height change: down 2 to up 1, kept within a band
@@ -5197,12 +5204,26 @@ function nextBuilding() {
   if (dy > 0) k *= 0.6
   if (dy < 0) k += 0.05 * -dy
   let gap = max(3, airDist(speed) * k)
-  // drift sideways, staying in a corridor
-  let pcx = last.x0 + last.t.w / 2
-  let cx = mid(-7, pcx * 0.85 + rnd(8) - 4, 7)   // the pull to the middle keeps it from wandering off
-  let x0 = flr(cx - t.w / 2 + 0.5)
   let z0 = last.z0 + last.t.d + gap
-  last = place(t, pool[ti].pop(), x0, z0, prevRoof + dy)
+
+  // sideways: where you could be jumping from (both buildings of a pair), and how far
+  // you can steer during the jump, with room to spare
+  let [px0, px1] = last.span || [last.x0, last.x0 + last.t.w]
+  let reach = STEER * (gap / speed) * 0.6
+  let sep = 2 + flr(rnd(3))                       // the space between a pair
+  let w = pair ? t.w * 2 + sep : t.w
+  let pcx = (px0 + px1) / 2
+  let cx = last.span ? pcx + rnd(4) - 2           // after a pair: between them, so both paths lead on
+    : pcx * 0.7 + rnd(SWAY * 2) - SWAY            // the pull to the middle keeps it from wandering off
+  let x0 = flr(cx - w / 2 + 0.5)
+  x0 = mid(-CORRIDOR, x0, CORRIDOR - w)
+  x0 = mid(flr(px0 - reach) - w + 2, x0, flr(px1 + reach) - 2)   // always at least 2 blocks of roof within reach
+
+  if (!pair) { last = place(t, pool[ti].pop(), x0, z0, prevRoof + dy); return }
+  let a = place(t, pool[ti].pop(), x0, z0, prevRoof + dy)
+  let b = place(t, pool[ti].pop(), x0 + t.w + sep, z0, prevRoof + dy + flr(rnd(3)) - 1)
+  last = rnd(1) < 0.5 ? a : b
+  last.span = [x0, x0 + w]
 }
 
 function fill() {
@@ -5311,7 +5332,8 @@ function _draw() {
   }
   let cz = state == 'dead' ? deadZ() : p.z
   cam_set_fov(0.24 + (speed - SPEED0) * 0.35)   // widens as you speed up
-  cam_set_pos([camX, camY + 4, cz - 6])
+  camPos = [camX, camY + CAM_UP, cz - CAM_BACK]
+  cam_set_pos(camPos)
   cam_set_lookat([camX, camY + 0.5, cz + 9])
 
   bg(SKY, MIST)
@@ -5347,9 +5369,12 @@ function _draw() {
     }
   }
   if (flr(frame / 8) % 2) { pal(8, 12); pal(12, 8) }
-  outline(0, false)
+  // see-through when it's close to the camera, so it never hides the runner
+  let near = dist([drone.x, dy, drone.z], camPos)
+  let see = mid(0, (3 - near) / 1.5, 0.75)
+  if (see > 0) fillp(see, -1); else outline(0, false)
   vox(3, drone.x, dy, drone.z, -0.04, 0, 0, 1.05)
-  pal()
+  pal(); fillp(); outline()
 
   // the runner
   let f = onGround ? [0, 1][flr(frame / 6) % 2] : 2
@@ -5364,12 +5389,10 @@ function _draw() {
   let bs = `best ${max(best, m)}m`
   print(bs, 252 - textw(bs), 4, 10, 0)
   if (state == 'title') {
-    printc('NEON RUNNER', 70, 14, 0, 2)
-    printc('O / X to run and jump', 104, 7, 0)
-    printc('hold to jump higher', 118, 6, 0)
+    printc('NEON RUNNER', 28, 14, 0, 2)
+    printc('O / X to run and jump', 58, 7, 0)
+    printc('hold to jump higher', 72, 6, 0)
   }
-  if (state == 'run' && drone.gap < DRONE_WARN && flr(frame / 10) % 2)
-    printc('! DRONE !', 236, 8, 0)
   if (state == 'dead') {
     printc(cause == 'fell' ? 'YOU FELL' : 'BUSTED', 80, 8, 0, 2)
     printc(`${m}m`, 108, 7, 0)
