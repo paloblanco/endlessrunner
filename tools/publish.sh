@@ -4,5 +4,5 @@
 set -e
 cd "$(dirname "$0")/.."
 b3d check .
-b3d pack . --out neonrunner.b3d.json
+b3d pack . --out neonescape.b3d.json
 b3d export . --out .

@@ -1,6 +1,6 @@
 {
-  "name": "neon runner",
-  "short_name": "neon runner",
+  "name": "neon escape",
+  "short_name": "neon escape",
   "start_url": "./index.html",
   "scope": "./",
   "display": "fullscreen",

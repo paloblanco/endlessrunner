@@ -1,4 +1,4 @@
-// neon runner: an endless rooftop runner
+// neon escape: an endless rooftop runner
 // Hold left/right to steer, O or X to jump (hold for higher, let go to drop faster).
 
 // ---------- tuning ----------
@@ -72,6 +72,8 @@ function _init() {
   }
   pool.runway = [map_copy(RUNWAY.m)]
   best = (load() || { best: 0 }).best
+  touch_set_mode(2)   // phones: just left and right on the left side (jump stays on the right)
+  music(0)            // starts on the first key press or tap
   reset()
 }
 
@@ -403,7 +405,7 @@ function _draw() {
   let bs = `best ${max(best, m)}m`
   print(bs, 252 - textw(bs), 4, 10, 0)
   if (state == 'title') {
-    printc('NEON RUNNER', 28, 14, 0, 2)
+    printc('NEON ESCAPE', 28, 14, 0, 2)
     printc('O / X to run and jump', 58, 7, 0)
     printc('hold to jump higher', 72, 6, 0)
   }

@@ -1,4 +1,4 @@
-# neon runner: a BLOCKO3D game
+# neon escape: a BLOCKO3D game
 
 This folder is a BLOCKO3D game (a PICO-8-style 3D fantasy console) in the `b3d` project-folder form.
 It was written by `b3d`; edit it freely.
@@ -34,5 +34,6 @@ and saves, `b3d unpack <cart> .` brings their changes back into this folder.
 - Placement (`nextBuilding`): each building may shift up to `SWAY` sideways within `CORRIDOR`, clamped so at least 2 blocks of its roof are within steering reach of the last one (or of either half of a pair). `PAIR_CHANCE` places two copies of one type side by side; the building after a pair sits between them so both paths lead on. A pair's chosen `last` carries `span`, the pair's full x range.
 - Shadow: `groundBelow()` casts `mray` straight down on every placed building; vox 4 (a flat yellow disc) is drawn there, see-through with `fillp`.
 - Police on the beat: `heat()` runs 0 to 1 from `COPS_FROM` to `COPS_FULL`; `odds(most)` gives a quarter of `most` as soon as police start and the full amount at full heat. Troopers (vox 5-7, `b.cops` on each building) walk side to side on roofs; a grab (`grab`, `grabT`) freezes you for `GRAB_FRAMES` and lets the chase drone gain `GRAB_COST` blocks, then that trooper fades out (`done`). Patrol drones (`patrols`, one per gap at most) sweep sideways at jump height; touching one knocks you back (`knockT`), which usually drops you into the gap. `safeT` gives a moment of grace after either.
+- Music: sounds 10-21 and `music.txt` are written by `tools/gen_music.py` (synthwave in A minor, Am-F-C-G; 4 channels: drums, bass, arpeggio, lead). Patterns 0-3 are the intro, 4-11 loop. `music(0)` starts in `_init`, so it plays from the title screen and runs on through restarts.
 - Gotcha: `+x` is screen-left with the camera looking down `+z`, so steering subtracts.
-- The repo root is also the GitHub Pages site: `index.html`, `neon-runner.js`, `sw.js`, `manifest.webmanifest` and the icons are made by `b3d export` (don't edit them). After any change to the game, run `sh tools/publish.sh` and commit what it rewrites.
+- The repo root is also the GitHub Pages site: `index.html`, `neon-escape.js`, `sw.js`, `manifest.webmanifest` and the icons are made by `b3d export` (don't edit them). After any change to the game, run `sh tools/publish.sh` and commit what it rewrites.

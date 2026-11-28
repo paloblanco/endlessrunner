@@ -1,4 +1,4 @@
-# Neon Runner
+# Neon Escape
 
 An endless rooftop runner made in [BLOCKO3D](https://github.com/paloblanco/blocko3d) by Palo Blanco Games.
 
@@ -10,14 +10,17 @@ Run across a city at night, jumping from roof to roof. You speed up as you go, a
 
 ## Controls
 
+On phones and tablets: left and right buttons on the left, jump on the right.
+
+
 - **Left / right**: steer
 - **O or X** (Z / X keys): jump. Hold for a higher jump; let go to drop faster.
 
 ## Playing and editing
 
-- In the IDE: open `neonrunner.b3d.json`.
-- From a terminal: `b3d serve .` plays it in your browser and reloads on every save. After editing the folder, `b3d pack . --out neonrunner.b3d.json` rebuilds the cart.
-- Updating the web version: `sh tools/publish.sh` rebuilds the cart and the playable files at the repo root (`index.html`, `neon-runner.js` and the app files), which GitHub Pages serves. Commit and push them.
+- In the IDE: open `neonescape.b3d.json`.
+- From a terminal: `b3d serve .` plays it in your browser and reloads on every save. After editing the folder, `b3d pack . --out neonescape.b3d.json` rebuilds the cart.
+- Updating the web version: `sh tools/publish.sh` rebuilds the cart and the playable files at the repo root (`index.html`, `neon-escape.js` and the app files), which GitHub Pages serves. Commit and push them.
 
 ## How it works
 
