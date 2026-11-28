@@ -1,0 +1,7 @@
+name knock
+speed 3 loop 0 0
+# pitch wave volume effect
+28 6 7 3
+20 2 6 1
+12 2 5 1
+6 2 3 5

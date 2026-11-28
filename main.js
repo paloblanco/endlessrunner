@@ -29,6 +29,15 @@ const DRONE_MAX = 10       // the furthest back it drops (out of view past about
 const DRONE_PACE = 0.9     // its speed as a share of yours
 const DRONE_WARN = 6       // closer than this: siren and searchlight
 const CAUGHT = 0.6         // this close and you're caught
+// police on the beat: more of them, and quicker, the further you get
+const COPS_FROM = 100      // no troopers or patrol drones before this distance
+const COPS_FULL = 1500     // distance at which they reach their most
+const COP_CHANCE = 0.7     // at most this share of roofs have a trooper (a second one from halfway)
+const PATROL_CHANCE = 0.5  // at most this share of gaps have a patrol drone
+const GRAB_FRAMES = 90     // a trooper's grab holds you this long...
+const GRAB_COST = 6        // ...and lets the chase drone gain this many blocks
+const SAFE_FRAMES = 60     // after a grab or a knock, nothing can grab or knock you for this long
+const KNOCK_FRAMES = 40    // a patrol drone knocks you back: no forward speed or steering for this long
 
 // cart maps: building types. top = roof height at the front, end = roof height at the back
 const RUNWAY = { m: 0, w: 10, d: 40, top: 10, end: 10 }
@@ -52,6 +61,9 @@ let state, p, vy, onGround, airFrames, holdT, buffer, speed, travelled
 let groundY, camX, camY, camPos = [0, 0, 0], deadT, best, frame
 let drone        // { gap: blocks behind the player, x, y }
 let cause        // 'fell' or 'caught'
+let patrols = [] // patrol drones over gaps: { cx, y, z, amp, rate, ph, x }
+let grab = null  // the trooper holding you
+let grabT, safeT, knockT
 
 function _init() {
   for (let i = 0; i < TYPES.length; i++) {
@@ -72,6 +84,7 @@ function reset() {
   last = place(RUNWAY, pool.runway.pop(), -5, -10, 0)
   fill()
   camX = 0; camY = 0; deadT = 0; frame = 0
+  patrols = []; grab = null; grabT = 0; safeT = 0; knockT = 0
   drone = { gap: DRONE_START, x: 0, y: 1.8 + DRONE_START * 0.4, z: -DRONE_START }
   cause = null
   state = 'title'
@@ -92,6 +105,33 @@ function free(b) {
 
 // how far a full, held jump carries you at speed s (about 45 frames in the air)
 function airDist(s) { return s * 45 }
+
+// 0 before COPS_FROM, rising to 1 at COPS_FULL
+function heat() { return mid(0, (travelled - COPS_FROM) / (COPS_FULL - COPS_FROM), 1) }
+// the chance of police: a quarter of the most as soon as they start, rising with heat
+function odds(most) { return travelled < COPS_FROM ? 0 : most * (0.25 + 0.75 * heat()) }
+
+// a trooper patrolling across a building's roof, somewhere in its middle
+function addCops(b) {
+  let n = rnd(1) < odds(COP_CHANCE) ? 1 : 0
+  if (n && heat() > 0.5 && b.t.d >= 16 && rnd(1) < heat() - 0.4) n = 2
+  b.cops = []
+  for (let i = 0; i < n; i++) {
+    // kept off the last 30% of the roof, so jumping a trooper never forces an early leap off the edge
+    let z = b.z0 + b.t.d * (n == 1 ? 0.3 + rnd(0.4) : 0.15 + i * 0.4 + rnd(0.15))
+    let top = b.roof + (z > b.z0 + 10 ? b.t.end - b.t.top : 0)   // the stepped type's back half is higher
+    let x0 = b.x0 + 0.5, x1 = b.x0 + b.t.w - 0.5
+    b.cops.push({ x: x0 + rnd(x1 - x0), y: top, z, x0, x1, dir: rnd(1) < 0.5 ? -1 : 1,
+                  v: 0.03 + 0.04 * heat() + rnd(0.02), done: false })
+  }
+}
+
+// a patrol drone sweeping sideways across a gap, at about jump height
+function addPatrol(zA, zB, roof, cx) {
+  if (rnd(1) >= odds(PATROL_CHANCE)) return
+  patrols.push({ cx, z: (zA + zB) / 2, y: roof + 1.2 + rnd(1.3), amp: 3 + rnd(4),
+                 rate: 0.004 + 0.006 * heat() + rnd(0.003), ph: rnd(1), x: cx })
+}
 
 function nextBuilding() {
   // a pair needs two free copies of one type, and never comes right after another pair
@@ -124,9 +164,11 @@ function nextBuilding() {
   x0 = mid(-CORRIDOR, x0, CORRIDOR - w)
   x0 = mid(flr(px0 - reach) - w + 2, x0, flr(px1 + reach) - 2)   // always at least 2 blocks of roof within reach
 
-  if (!pair) { last = place(t, pool[ti].pop(), x0, z0, prevRoof + dy); return }
+  addPatrol(z0 - gap, z0, max(prevRoof, prevRoof + dy), (px0 + px1) / 2 * 0.5 + (x0 + w / 2) * 0.5)
+  if (!pair) { last = place(t, pool[ti].pop(), x0, z0, prevRoof + dy); addCops(last); return }
   let a = place(t, pool[ti].pop(), x0, z0, prevRoof + dy)
   let b = place(t, pool[ti].pop(), x0 + t.w + sep, z0, prevRoof + dy + flr(rnd(3)) - 1)
+  addCops(a); addCops(b)
   last = rnd(1) < 0.5 ? a : b
   last.span = [x0, x0 + w]
 }
@@ -140,6 +182,7 @@ function cull() {
     let b = active[i]
     if (b.z0 + b.t.d < p.z - DESPAWN_BEHIND) { free(b); active.splice(i, 1) }
   }
+  patrols = patrols.filter(d => d.z > p.z - DESPAWN_BEHIND)
 }
 
 // ---------- game loop ----------
@@ -161,11 +204,28 @@ function _update() {
     return
   }
 
-  // forward, faster the further you go
+  movePolice()
+
+  // held by a trooper: you can't move, and the chase drone closes in
+  if (grab) {
+    grabT--
+    drone.gap -= GRAB_COST / GRAB_FRAMES
+    moveDrone()
+    if (frame % 24 == 0) sfx(5, 3)
+    if (drone.gap < CAUGHT) { die('caught'); return }
+    if (grabT <= 0) { grab.done = true; grab = null; safeT = SAFE_FRAMES }
+    return
+  }
+  if (safeT > 0) safeT--
+
+  // forward, faster the further you go (none while knocked back)
   speed = min(SPEED_MAX, SPEED0 + travelled * SPEED_GAIN)
   let z0 = p.z
-  p.z += speed
-  p.x -= stick(0)[0] * STEER   // +x is screen-left with the camera looking down +z
+  if (knockT > 0) knockT--
+  else {
+    p.z += speed
+    p.x -= stick(0)[0] * STEER   // +x is screen-left with the camera looking down +z
+  }
 
   // jumping: coyote time and a small input buffer make it feel fair
   if (jumpPressed()) buffer = BUFFER
@@ -199,10 +259,40 @@ function _update() {
   if (drone.gap < DRONE_WARN && frame % 24 == 0) sfx(5, 3)
   if (drone.gap < CAUGHT) { die('caught'); return }
 
+  checkPolice()
+
   // fell between buildings
   if (p.y < groundY - 5) die('fell')
 
   fill(); cull()
+}
+
+function movePolice() {
+  for (let b of active) for (let c of b.cops || []) {
+    if (c == grab || c.done) continue
+    c.x += c.dir * c.v
+    if (c.x < c.x0 || c.x > c.x1) { c.dir = -c.dir; c.x = mid(c.x0, c.x, c.x1) }
+  }
+  for (let d of patrols) d.x = d.cx + sin(frame * d.rate + d.ph) * d.amp
+}
+
+function checkPolice() {
+  if (safeT > 0) return
+  let feet = p.y - R
+  for (let b of active) for (let c of b.cops || []) {
+    // a trooper is about 1.25 blocks tall: jump over it and it can't reach you
+    if (c.done || abs(c.z - p.z) > 0.7 || abs(c.x - p.x) > 0.7 || feet > c.y + 1.25 || feet < c.y - 0.5) continue
+    grab = c; grabT = GRAB_FRAMES; vy = 0; sfx(7)
+    c.x = p.x + (c.x < p.x ? -0.6 : 0.6); c.z = p.z + 0.6   // holds you from just in front, to one side so you can see it
+    return
+  }
+  for (let d of patrols) {
+    if (dist([d.x, d.y, d.z], [p.x, p.y, p.z]) < 0.85) {
+      knockT = KNOCK_FRAMES; safeT = SAFE_FRAMES; vy = min(vy, -0.05); sfx(8)
+      p.z -= 0.3
+      return
+    }
+  }
 }
 
 function die(why) {
@@ -254,14 +344,32 @@ function _draw() {
   pal(); outline()
   fog()
 
-  // the shadow: a dithered dark disc on the roof below, smaller the higher you are
+  // the shadow: a see-through yellow disc on the roof below, smaller the higher you are
   let gy = groundBelow()
   if (gy != null && !(state == 'dead' && cause == 'fell')) {
-    let s = mid(0.3, 0.9 - (p.y - R - gy) * 0.08, 0.9)
-    fillp(0.35, -1)
+    let s = mid(0.35, 0.95 - (p.y - R - gy) * 0.08, 0.95)
+    fillp(0.5, -1)
     vox(4, p.x, gy + 0.02, p.z, 0, 0, 0, s, 0.1, s)
     fillp()
   }
+
+  // troopers: neon cyan outlines, walking their beat; the one holding you reaches out
+  outline(12, false)
+  for (let b of active) for (let c of b.cops || []) {
+    let f = c == grab ? 7 : c.done ? 5 : [5, 6][flr(frame / 8) % 2]
+    let yaw = c == grab ? yaw_to(p.x - c.x, p.z - c.z) : c.done ? 0 : c.dir > 0 ? 0.25 : 0.75
+    if (c.done) fillp(0.5, -1)   // a trooper that grabbed you fades: it won't again
+    vox(f, c.x, c.y, c.z, 0, yaw, 0, 1.25)
+    fillp()
+  }
+  // patrol drones: the drone model with a red neon outline, sweeping across the gaps
+  outline(8, false)
+  for (let d of patrols) {
+    if (flr(frame / 8) % 2) { pal(8, 12); pal(12, 8) }
+    vox(3, d.x, d.y - 0.5, d.z, 0, 0, sin(frame * d.rate + d.ph + 0.25) * 0.05, 1.3)
+    pal()
+  }
+  outline()
 
   // the drone: bobbing, siren flashing, tilted forward like it's chasing
   let dy = drone.y + sin(frame / 50) * 0.12
@@ -281,8 +389,9 @@ function _draw() {
   vox(3, drone.x, dy, drone.z, -0.04, 0, 0, 1.05)
   pal(); fillp(); outline()
 
-  // the runner
+  // the runner (flashing while held or knocked)
   let f = onGround ? [0, 1][flr(frame / 6) % 2] : 2
+  if (grab || knockT > 0) { f = 2; if (flr(frame / 4) % 2) pal(12, 7) }
   if (state == 'title') f = 0
   outline(0, false)
   vox(f, p.x, p.y - R, p.z, 0, 0, 0, 1.1)

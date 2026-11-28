@@ -9,6 +9,7 @@ function aim() {
   return on || ahead.filter(b => b.z0 < z + 0.5).sort((a, b) => abs(a.x0 + a.t.w / 2 - p.x) - abs(b.x0 + b.t.w / 2 - p.x))[0]
 }
 function blocked() { for (let d = 0.5; d <= 0.5 + speed * 8; d += 0.25) for (let b of active) if (mgetw(b.m, p.x, p.y, p.z + d)[0]) return true; return false }
-jumpPressed = () => state != 'run' || (onGround && (!under(p.z + speed * 4) || blocked()))
+function copAhead() { for (let b of active) for (let c of b.cops || []) if (!c.done && c.z > p.z && c.z - p.z < speed * 9 && abs(c.x - p.x) < 1.5) return true; return false }
+jumpPressed = () => state != 'run' || (onGround && (!under(p.z + speed * 4) || blocked() || copAhead()))
 jumpHeld = () => vy > 0
 stick = (i) => { let b = aim(); if (!b || state != 'run') return [0, 0]; let cx = b.x0 + b.t.w / 2; return [mid(-1, -(cx - p.x) * 2, 1), 0] }
