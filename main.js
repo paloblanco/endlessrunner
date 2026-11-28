@@ -50,6 +50,14 @@ const TYPES = [
   { m: 6, w: 5,  d: 10, top: 10, end: 10 },
 ]
 const COPIES = 4
+// the swinging platform: a metal deck on four parallel cables, so it swings side to side
+// in an arc but stays level. It takes a building's place, more often as the heat rises.
+const SWING = { m: 7, w: 5, d: 7, top: 1, end: 1, swing: true }
+const SWING_FROM = 200     // none before this distance
+const SWING_CHANCE = 0.3   // at most this share of buildings become swings
+const CABLE = 12           // cable length: the hang point is this far above the deck
+const SWING_AMP = [2, 4]   // sideways swing, in blocks either way: at the start, and at full heat
+const SWING_PERIOD = [3.4, 2.4]   // seconds for a full swing there and back
 const CORRIDOR = 14       // buildings stay within this many blocks of x = 0
 const SWAY = 8            // how far a building may shift sideways from the last one (before the reach check)
 const PAIR_CHANCE = 0.2   // chance of two buildings side by side: parallel paths
@@ -58,6 +66,7 @@ let pool = []      // pool[type index] = free map copies; RUNWAY uses pool.runwa
 let active = []    // placed buildings: { t, m, x0, z0, roof, neon }
 let last           // the building placed furthest ahead
 let state, p, vy, onGround, airFrames, holdT, buffer, speed, travelled
+let standOn = -1   // the map the runner is standing on (-1 in the air), so a swing can carry them
 let groundY, camX, camY, camPos = [0, 0, 0], deadT, best, frame
 let drone        // { gap: blocks behind the player, x, y }
 let cause        // 'fell' or 'caught'
@@ -75,6 +84,7 @@ function _init() {
     for (let c = 0; c < COPIES; c++) pool[i].push(map_copy(TYPES[i].m))
   }
   pool.runway = [map_copy(RUNWAY.m)]
+  pool.swing = [0, 1, 2].map(() => map_copy(SWING.m))
   best = (load() || { best: 0 }).best
   touch_set_mode(2)   // phones: just left and right on the left side (jump stays on the right)
   music(0)            // starts on the first key press or tap
@@ -90,7 +100,7 @@ function reset() {
   last = place(RUNWAY, pool.runway.pop(), -5, -10, 0)
   fill()
   camX = 0; camY = 0; deadT = 0; frame = 0
-  patrols = []; grab = null; grabT = 0; safeT = 0; knockT = 0
+  patrols = []; grab = null; grabT = 0; safeT = 0; knockT = 0; standOn = -1
   sqY = 0; sqV = 0; stepPh = 0; vyPre = 0
   drone = { gap: DRONE_START, x: 0, y: 1.8 + DRONE_START * 0.4, z: -DRONE_START }
   cause = null
@@ -107,6 +117,7 @@ function place(t, m, x0, z0, roof) {
 
 function free(b) {
   if (b.t == RUNWAY) pool.runway.push(b.m)
+  else if (b.t == SWING) pool.swing.push(b.m)
   else pool[TYPES.indexOf(b.t)].push(b.m)
 }
 
@@ -148,6 +159,10 @@ function nextBuilding() {
   for (let k = 0; k < TYPES.length && pool[ti].length < need; k++) ti = (ti + 1) % TYPES.length
   if (pool[ti].length < need) pair = false
   let t = TYPES[ti]
+  // sometimes a swinging platform instead (never two in a row, never as a pair)
+  let swing = !pair && !last.swing && last.t != RUNWAY && pool.swing.length > 0 &&
+    travelled >= SWING_FROM && rnd(1) < SWING_CHANCE * (0.25 + 0.75 * heat())
+  if (swing) t = SWING
   let prevRoof = last.roof + (last.t.end - last.t.top)
   // roof height change: down 2 to up 1, kept within a band
   let dy = mid(-4, prevRoof + flr(rnd(4)) - 2, 4) - prevRoof
@@ -172,6 +187,14 @@ function nextBuilding() {
   x0 = mid(flr(px0 - reach) - w + 2, x0, flr(px1 + reach) - 2)   // always at least 2 blocks of roof within reach
 
   addPatrol(z0 - gap, z0, max(prevRoof, prevRoof + dy), (px0 + px1) / 2 * 0.5 + (x0 + w / 2) * 0.5)
+  if (swing) {
+    last = place(t, pool.swing.pop(), x0, z0, prevRoof + dy)
+    let h = heat()
+    last.swing = { amp: lerp(SWING_AMP[0], SWING_AMP[1], h) * (0.8 + rnd(0.2)),
+                   rate: 1 / (lerp(SWING_PERIOD[0], SWING_PERIOD[1], h) * 60), ph: rnd(1), ox: 0, oy: 0 }
+    last.cops = []
+    return
+  }
   if (!pair) { last = place(t, pool[ti].pop(), x0, z0, prevRoof + dy); addCops(last); return }
   let a = place(t, pool[ti].pop(), x0, z0, prevRoof + dy)
   let b = place(t, pool[ti].pop(), x0 + t.w + sep, z0, prevRoof + dy + flr(rnd(3)) - 1)
@@ -211,6 +234,7 @@ function _update() {
     return
   }
 
+  moveSwings()
   movePolice()
 
   // held by a trooper: you can't move, and the chase drone closes in
@@ -253,6 +277,7 @@ function _update() {
   let [x, y, z, nx, ny, nz, gm] = mpush(active.map(b => b.m), p.x, p.y, p.z, R)
   p.x = x; p.y = y; p.z = z
   onGround = gm >= 0 && ny > 0.5 && vy <= 0
+  standOn = onGround ? gm : -1
   if (onGround) {
     vy = 0; airFrames = 0; groundY = p.y - R
     if (!wasGround) {
@@ -287,6 +312,20 @@ function _update() {
   if (p.y < groundY - 5) die('fell')
 
   fill(); cull()
+}
+
+// swing each platform; whoever stands on one rides along
+function moveSwings() {
+  for (let b of active) {
+    let s = b.swing
+    if (!s) continue
+    // the cables stay parallel, so the deck moves along an arc: sideways, and up a little at each end
+    let a = Math.asin(s.amp / CABLE) * Math.sin(2 * Math.PI * (frame * s.rate + s.ph))
+    let ox = CABLE * Math.sin(a), oy = CABLE * (1 - Math.cos(a))
+    if (standOn == b.m && state == 'run' && !grab) { p.x += ox - s.ox; p.y += oy - s.oy }
+    s.ox = ox; s.oy = oy
+    map_set_pos(b.m, [b.x0 + ox, b.roof - b.t.top + oy, b.z0])
+  }
 }
 
 function movePolice() {
@@ -364,6 +403,12 @@ function _draw() {
     pal(14, b.neon)
     outline(b.neon, false)   // neon silhouette; fogged pixels get none, so far ones stay soft
     map(b.m)
+    if (b.swing) {
+      // four cables from the deck's corners up to their hang points, which stay put
+      let s = b.swing, y = b.roof + s.oy
+      for (let [cx, cz] of [[0.3, 0.3], [b.t.w - 0.3, 0.3], [0.3, b.t.d - 0.3], [b.t.w - 0.3, b.t.d - 0.3]])
+        line3(b.x0 + cx + s.ox, y, b.z0 + cz, b.x0 + cx, b.roof + CABLE, b.z0 + cz, b.neon)
+    }
   }
   pal(); outline()
   fog()

@@ -1,5 +1,6 @@
 // autopilot for testing: steer to the building you're on or heading for, full jump near each edge
-function under(z) { return active.find(b => z >= b.z0 && z <= b.z0 + b.t.d && p.x >= b.x0 + 0.4 && p.x <= b.x0 + b.t.w - 0.4) }
+function bx(b) { return b.x0 + (b.swing ? b.swing.ox : 0) }   // where a building is now (swings move)
+function under(z) { return active.find(b => z >= b.z0 && z <= b.z0 + b.t.d && p.x >= bx(b) + 0.4 && p.x <= bx(b) + b.t.w - 0.4) }
 function aim() {
   let on = onGround ? under(p.z) : null
   if (on && !under(p.z + speed * 35)) on = null   // near the edge: line up with the next one
@@ -12,4 +13,4 @@ function blocked() { for (let d = 0.5; d <= 0.5 + speed * 8; d += 0.25) for (let
 function copAhead() { for (let b of active) for (let c of b.cops || []) if (!c.done && c.z > p.z && c.z - p.z < speed * 9 && abs(c.x - p.x) < 1.5) return true; return false }
 jumpPressed = () => state != 'run' || (onGround && (!under(p.z + speed * 4) || blocked() || copAhead()))
 jumpHeld = () => vy > 0
-stick = (i) => { let b = aim(); if (!b || state != 'run') return [0, 0]; let cx = b.x0 + b.t.w / 2; return [mid(-1, -(cx - p.x) * 2, 1), 0] }
+stick = (i) => { let b = aim(); if (!b || state != 'run') return [0, 0]; let cx = bx(b) + b.t.w / 2; return [mid(-1, -(cx - p.x) * 2, 1), 0] }

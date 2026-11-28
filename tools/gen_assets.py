@@ -141,3 +141,11 @@ cop_grab = cop + [(2,3,0,2,3,4,1),(4,5,0,2,3,4,1),(2,5,0,0,3,4,12),
 vox(5,"cop-a",cop_a); vox(6,"cop-b",cop_b); vox(7,"cop-grab",cop_grab)
 sfx(7,"grab",2,[(20,7,6,2),(32,7,5,2),(20,7,5,2),(32,7,4,2),(20,7,3,5)])
 sfx(8,"knock",3,[(28,6,7,3),(20,2,6,1),(12,2,5,1),(6,2,3,5)])
+
+# ---------- 6: metal deck for the swinging platform ----------
+deck_top = [[6 if (x % 4 == 0 or y % 4 == 0) else 5 for x in range(8)] for y in range(8)]
+for (x, y) in [(1,1),(2,1),(1,2),(5,5),(6,5),(5,6)]: deck_top[y][x] = 21      # worn patches
+for (x, y) in [(0,0),(4,0),(0,4),(4,4)]: deck_top[y][x] = 7                   # rivets
+deck_side = [[10 if (x + y) % 4 < 2 else 0 for x in range(8)] for y in range(8)]   # hazard stripes
+deck_side[0] = [5]*8; deck_side[7] = [5]*8
+tile(6, "metal-deck", deck_top, deck_side, [[5]*8 for _ in range(8)])
