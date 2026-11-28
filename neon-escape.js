@@ -5156,6 +5156,10 @@ let state, p, vy, onGround, airFrames, holdT, buffer, speed, travelled
 let groundY, camX, camY, camPos = [0, 0, 0], deadT, best, frame
 let drone        // { gap: blocks behind the player, x, y }
 let cause        // 'fell' or 'caught'
+// animation only (no effect on movement): a squash/stretch spring and the running step cycle
+let sqY = 0, sqV = 0   // the spring: extra vertical scale, and its speed
+let stepPh = 0         // steps taken; the fraction is how far through the current step
+let vyPre = 0          // vertical speed before collision stopped it (for landing squash)
 let patrols = [] // patrol drones over gaps: { cx, y, z, amp, rate, ph, x }
 let grab = null  // the trooper holding you
 let grabT, safeT, knockT
@@ -5182,6 +5186,7 @@ function reset() {
   fill()
   camX = 0; camY = 0; deadT = 0; frame = 0
   patrols = []; grab = null; grabT = 0; safeT = 0; knockT = 0
+  sqY = 0; sqV = 0; stepPh = 0; vyPre = 0
   drone = { gap: DRONE_START, x: 0, y: 1.8 + DRONE_START * 0.4, z: -DRONE_START }
   cause = null
   state = 'title'
@@ -5219,7 +5224,7 @@ function addCops(b) {
     let top = b.roof + (z > b.z0 + 10 ? b.t.end - b.t.top : 0)   // the stepped type's back half is higher
     let x0 = b.x0 + 0.5, x1 = b.x0 + b.t.w - 0.5
     b.cops.push({ x: x0 + rnd(x1 - x0), y: top, z, x0, x1, dir: rnd(1) < 0.5 ? -1 : 1,
-                  v: 0.03 + 0.04 * heat() + rnd(0.02), done: false })
+                  v: 0.03 + 0.04 * heat() + rnd(0.02), done: false, ph: rnd(2), yaw: 0.5 })
   }
 }
 
@@ -5329,12 +5334,14 @@ function _update() {
   else if (buffer > 0) buffer--
   if (buffer > 0 && airFrames <= COYOTE && vy <= 0) {
     vy = JUMP_V; holdT = 0; buffer = 0; airFrames = COYOTE + 1; sfx(0)
+    sqV += 0.12   // takeoff pop
   }
   let g = G
   if (vy > 0 && jumpHeld() && holdT < HOLD_FRAMES) { g = G_HOLD; holdT++ }
   else if (!jumpHeld()) g = G_RELEASE
   vy = max(vy - g, -0.6)
   p.y += vy
+  vyPre = vy
 
   // collide with every placed building
   let wasGround = onGround
@@ -5343,10 +5350,23 @@ function _update() {
   onGround = gm >= 0 && ny > 0.5 && vy <= 0
   if (onGround) {
     vy = 0; airFrames = 0; groundY = p.y - R
-    if (!wasGround) sfx(1)
-    else if (frame % 14 == 0) sfx(3)
+    if (!wasGround) {
+      sfx(1)
+      if (vyPre < -0.05) sqV -= min(0.3, -vyPre * 1.3)   // landing thump: harder after longer falls
+    }
+    // the step cycle runs faster as you speed up; a footstep sound on each foot-down
+    let before = flr(stepPh)
+    stepPh += 0.1 + speed * 0.25
+    if (flr(stepPh) != before) sfx(3)
   } else airFrames++
   if (ny < -0.5 && vy > 0) vy = 0   // bonked a ceiling
+
+  // squash/stretch spring: stretched in the air by how fast you're going up or down,
+  // pulled back to normal on the ground; kicks at takeoff and landing make it wobble
+  let target = onGround ? 0 : min(0.35, abs(vyPre) * 1.5)
+  sqV += (target - sqY) * 0.3   // stiffness
+  sqV *= 0.65                   // damping
+  sqY += sqV
 
   // how far you really got this frame: less than speed when a box or wall holds you back
   let moved = max(0, p.z - z0)
@@ -5369,6 +5389,8 @@ function movePolice() {
     if (c == grab || c.done) continue
     c.x += c.dir * c.v
     if (c.x < c.x0 || c.x > c.x1) { c.dir = -c.dir; c.x = mid(c.x0, c.x, c.x1) }
+    c.ph += 0.06 + c.v * 0.8                              // step cycle, quicker for quicker troopers
+    c.yaw += angdiff(c.yaw, c.dir > 0 ? 0.25 : 0.75) * 0.2   // turn around smoothly at the ends
   }
   for (let d of patrols) d.x = d.cx + sin(frame * d.rate + d.ph) * d.amp
 }
@@ -5453,10 +5475,13 @@ function _draw() {
   // troopers: neon cyan outlines, walking their beat; the one holding you reaches out
   outline(12, false)
   for (let b of active) for (let c of b.cops || []) {
-    let f = c == grab ? 7 : c.done ? 5 : [5, 6][flr(frame / 8) % 2]
-    let yaw = c == grab ? yaw_to(p.x - c.x, p.z - c.z) : c.done ? 0 : c.dir > 0 ? 0.25 : 0.75
-    if (c.done) fillp(0.5, -1)   // a trooper that grabbed you fades: it won't again
-    vox(f, c.x, c.y, c.z, 0, yaw, 0, 1.25)
+    // the same hop as the runner: up through each step, a quick squash as each foot lands
+    let u = c.ph % 1, cyc = u * (1 - u)
+    let f = [5, 6][flr(c.ph) % 2], yaw = c.yaw + 0.035 * sin(c.ph / 2), sq = 1 + 0.3 * cyc - 0.12 * Math.exp(-u * 9), bob = 0.35 * cyc
+    if (c == grab) { f = 7; yaw = yaw_to(p.x - c.x, p.z - c.z); sq = 1.1 + 0.05 * sin(frame / 6); bob = 0 }   // lunging, straining
+    if (c.done) { f = 5; sq = 1; bob = 0; fillp(0.5, -1) }   // a trooper that grabbed you fades: it won't again
+    let w = 1.25 / sqrt(sq)
+    vox(f, c.x, c.y + bob, c.z, 0, yaw, 0, w, 1.25 * sq, w)
     fillp()
   }
   // patrol drones: the drone model with a red neon outline, sweeping across the gaps
@@ -5486,12 +5511,27 @@ function _draw() {
   vox(3, drone.x, dy, drone.z, -0.04, 0, 0, 1.05)
   pal(); fillp(); outline()
 
-  // the runner (flashing while held or knocked)
-  let f = onGround ? [0, 1][flr(frame / 6) % 2] : 2
-  if (grab || knockT > 0) { f = 2; if (flr(frame / 4) % 2) pal(12, 7) }
-  if (state == 'title') f = 0
+  // the runner. Each step is a little hop: rising through the step (a parabola), with a quick
+  // squash as the foot lands that dies away; yaw sways toward each foot; the spring adds
+  // stretch in the air and squash on landing. Width shrinks as height grows, to keep volume.
+  let u = stepPh % 1, cyc = u * (1 - u)       // cyc: 0 at foot-down, 0.25 mid-step
+  let running = state == 'run' && onGround && !grab && knockT == 0
+  let f = running ? flr(stepPh) % 2 : 2
+  let sq = 1, bob = 0, yaw = 0, pitch = 0, roll = 0
+  if (running) {
+    sq = 1 + 0.4 * cyc - 0.14 * Math.exp(-u * 9)
+    bob = 0.5 * cyc
+    yaw = 0.035 * sin(stepPh / 2)              // one full sway over two steps: toward each foot in turn
+    pitch = -0.025                             // leaning into the run
+  } else if (state == 'run' && !onGround) pitch = mid(-0.06, -0.03 - vyPre * 0.15, 0.02)   // tips forward as it falls
+  if (state == 'title') { f = 0; sq = 1 + 0.03 * sin(frame / 90) }   // breathing
+  if (grab) { roll = 0.03 * sin(frame / 5); yaw = 0.02 * sin(frame / 7) }   // struggling
+  if (knockT > 0) roll = 0.06 * sin(frame / 8)                              // dazed
+  sq = max(0.55, sq + sqY)
+  let w = 1.1 / sqrt(sq)
+  if (grab || knockT > 0) { f = 2; if (flr(frame / 4) % 2) pal(12, 7) }   // flashing while held or knocked
   outline(0, false)
-  vox(f, p.x, p.y - R, p.z, 0, 0, 0, 1.1)
+  vox(f, p.x, p.y - R + bob, p.z, pitch, yaw, roll, w, 1.1 * sq, w)
   outline()
 
   // HUD
