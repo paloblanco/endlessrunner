@@ -149,3 +149,24 @@ for (x, y) in [(0,0),(4,0),(0,4),(4,4)]: deck_top[y][x] = 7                   # 
 deck_side = [[10 if (x + y) % 4 < 2 else 0 for x in range(8)] for y in range(8)]   # hazard stripes
 deck_side[0] = [5]*8; deck_side[7] = [5]*8
 tile(6, "metal-deck", deck_top, deck_side, [[5]*8 for _ in range(8)])
+
+# ---------- glass tower interior: 7 carpet, 8 office wall, 9 ceiling ----------
+lit_side = windows([LIT, LIT, OFF, LIT])        # outside faces look like any building
+carpet = [[18 if (x + y) % 2 else 2 for x in range(8)] for y in range(8)]
+for i in range(8): carpet[i][i] = 24; carpet[i][7 - i] = 24      # a diamond weave
+tile(7, "carpet", carpet, lit_side, dark)
+office = [[22 if y < 6 else 21 for x in range(8)] for y in range(8)]   # pale wall, dark baseboard
+office[2][2:6] = [12, 28, 28, 12]; office[3][2:6] = [28, 12, 12, 28]   # a framed neon print
+tile(8, "office-wall", office, office, office)
+ceil = [[6 if (x % 4 and y % 4) else 5 for x in range(8)] for y in range(8)]
+for x in range(1, 7): ceil[2][x] = 7; ceil[5][x] = 7                 # strip lights
+tile(9, "ceiling", dark, lit_side, ceil)
+
+# ---------- 8: a pane of glass (one voxel thick, scaled to the window) ----------
+pane = []
+for y in range(8):
+    for x in range(8):
+        c = 7 if (x + y) in (5, 6, 11) else 12               # two diagonal glints
+        pane.append((x, x, y, y, 4, 4, c))
+vox(8, "glass", pane)
+sfx(22, "glass", 2, [(60, 6, 7, 5), (55, 6, 6, 5), (58, 6, 5, 5), (50, 6, 4, 5), (54, 6, 3, 5), (47, 6, 2, 5)])

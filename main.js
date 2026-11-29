@@ -52,12 +52,19 @@ const TYPES = [
 const COPIES = 4
 // the swinging platform: a metal deck on four parallel cables, so it swings side to side
 // in an arc but stays level. It takes a building's place, more often as the heat rises.
-const SWING = { m: 7, w: 5, d: 7, top: 1, end: 1, swing: true }
+const SWING = { m: 7, w: 5, d: 9, top: 1, end: 1, swing: true }
 const SWING_FROM = 200     // none before this distance
 const SWING_CHANCE = 0.3   // at most this share of buildings become swings
 const CABLE = 12           // cable length: the hang point is this far above the deck
 const SWING_AMP = [2, 4]   // sideways swing, in blocks either way: at the start, and at full heat
 const SWING_PERIOD = [3.4, 2.4]   // seconds for a full swing there and back
+const TWIN_FROM = 0.5      // from this heat, a swing may be followed by a second one swinging in step...
+const TWIN_CHANCE = 0.5    // ...at most this often (at full heat)
+// the glass tower: a tall tower with a giant window front and back and an office floor between
+const TOWER = { m: 8, w: 14, d: 24, top: 10, end: 10, tower: true }
+const TOWER_FROM = 150     // none before this distance
+const TOWER_CHANCE = 0.06  // rare: it looks great but plays like a roof
+const WIN_H = 6            // window height above the floor
 const CORRIDOR = 14       // buildings stay within this many blocks of x = 0
 const SWAY = 8            // how far a building may shift sideways from the last one (before the reach check)
 const PAIR_CHANCE = 0.2   // chance of two buildings side by side: parallel paths
@@ -66,6 +73,8 @@ let pool = []      // pool[type index] = free map copies; RUNWAY uses pool.runwa
 let active = []    // placed buildings: { t, m, x0, z0, roof, neon }
 let last           // the building placed furthest ahead
 let state, p, vy, onGround, airFrames, holdT, buffer, speed, travelled
+let shards = []   // flying glass: { x, y, z, vx, vy, vz, life, s, c }
+let drift = 0     // sideways speed picked up from a swing: kept through a jump off it
 let standOn = -1   // the map the runner is standing on (-1 in the air), so a swing can carry them
 let groundY, camX, camY, camPos = [0, 0, 0], deadT, best, frame
 let drone        // { gap: blocks behind the player, x, y }
@@ -85,9 +94,9 @@ function _init() {
   }
   pool.runway = [map_copy(RUNWAY.m)]
   pool.swing = [0, 1, 2].map(() => map_copy(SWING.m))
+  pool.tower = [0, 1].map(() => map_copy(TOWER.m))
   best = (load() || { best: 0 }).best
   touch_set_mode(2)   // phones: just left and right on the left side (jump stays on the right)
-  music(0)            // starts on the first key press or tap
   reset()
 }
 
@@ -100,11 +109,12 @@ function reset() {
   last = place(RUNWAY, pool.runway.pop(), -5, -10, 0)
   fill()
   camX = 0; camY = 0; deadT = 0; frame = 0
-  patrols = []; grab = null; grabT = 0; safeT = 0; knockT = 0; standOn = -1
+  shards = []; patrols = []; grab = null; grabT = 0; safeT = 0; knockT = 0; standOn = -1; drift = 0
   sqY = 0; sqV = 0; stepPh = 0; vyPre = 0
   drone = { gap: DRONE_START, x: 0, y: 1.8 + DRONE_START * 0.4, z: -DRONE_START }
   cause = null
   state = 'title'
+  music(0)   // from the top for each new game (the first time, it starts on the first key press or tap)
 }
 
 // ---------- buildings ----------
@@ -118,6 +128,7 @@ function place(t, m, x0, z0, roof) {
 function free(b) {
   if (b.t == RUNWAY) pool.runway.push(b.m)
   else if (b.t == SWING) pool.swing.push(b.m)
+  else if (b.t == TOWER) pool.tower.push(b.m)
   else pool[TYPES.indexOf(b.t)].push(b.m)
 }
 
@@ -160,17 +171,29 @@ function nextBuilding() {
   if (pool[ti].length < need) pair = false
   let t = TYPES[ti]
   // sometimes a swinging platform instead (never two in a row, never as a pair)
-  let swing = !pair && !last.swing && last.t != RUNWAY && pool.swing.length > 0 &&
+  let ok = !pair && last.t != RUNWAY && !last.t.tower
+  let swing = ok && !last.swing && pool.swing.length > 0 &&
     travelled >= SWING_FROM && rnd(1) < SWING_CHANCE * (0.25 + 0.75 * heat())
-  if (swing) t = SWING
+  // at higher heat, a second swing right after the first, in step with it
+  let twin = ok && last.swing && !last.twin && pool.swing.length > 0 && heat() >= TWIN_FROM &&
+    rnd(1) < TWIN_CHANCE * heat()
+  if (swing || twin) t = SWING
+  let tower = ok && !swing && !twin && !last.swing && pool.tower.length > 0 &&
+    travelled >= TOWER_FROM && rnd(1) < TOWER_CHANCE
+  if (tower) t = TOWER
   let prevRoof = last.roof + (last.t.end - last.t.top)
   // roof height change: down 2 to up 1, kept within a band
   let dy = mid(-4, prevRoof + flr(rnd(4)) - 2, 4) - prevRoof
+  if (tower) dy = -flr(rnd(2))   // the floor inside is level with or a step below: a full jump clears the window top
+  if (twin) dy = 0
+  if (swing) dy = -flr(rnd(2))
   // the gap grows with distance: a bigger share of what a full jump can clear
   let k = mid(0.3, 0.3 + travelled / 2500, 0.62) + rnd(0.1)
   if (dy > 0) k *= 0.6
   if (dy < 0) k += 0.05 * -dy
   let gap = max(3, airDist(speed) * k)
+  // a swing's deck is short: size the gap so a full jump from the edge lands about mid-deck
+  if (swing || twin) gap = max(3, airDist(speed) * 0.75 - t.d / 2)
   let z0 = last.z0 + last.t.d + gap
 
   // sideways: where you could be jumping from (both buildings of a pair), and how far
@@ -187,12 +210,27 @@ function nextBuilding() {
   x0 = mid(flr(px0 - reach) - w + 2, x0, flr(px1 + reach) - 2)   // always at least 2 blocks of roof within reach
 
   addPatrol(z0 - gap, z0, max(prevRoof, prevRoof + dy), (px0 + px1) / 2 * 0.5 + (x0 + w / 2) * 0.5)
+  if (twin) {
+    // same swing, a step or less to the side, and within a few percent of the same phase
+    let s = last.swing
+    x0 = last.x0 + flr(rnd(3)) - 1
+    last = place(t, pool.swing.pop(), x0, z0, prevRoof)
+    last.swing = { amp: s.amp, rate: s.rate, ph: s.ph + rnd(0.06) - 0.03, ox: 0, oy: 0 }
+    last.twin = true; last.cops = []
+    return
+  }
   if (swing) {
     last = place(t, pool.swing.pop(), x0, z0, prevRoof + dy)
     let h = heat()
     last.swing = { amp: lerp(SWING_AMP[0], SWING_AMP[1], h) * (0.8 + rnd(0.2)),
                    rate: 1 / (lerp(SWING_PERIOD[0], SWING_PERIOD[1], h) * 60), ph: rnd(1), ox: 0, oy: 0 }
     last.cops = []
+    return
+  }
+  if (tower) {
+    last = place(t, pool.tower.pop(), x0, z0, prevRoof + dy)
+    last.glass = [z0 + 0.5, z0 + t.d - 0.5].map(z => ({ z, broken: false }))
+    addCops(last)   // the office has its own security
     return
   }
   if (!pair) { last = place(t, pool[ti].pop(), x0, z0, prevRoof + dy); addCops(last); return }
@@ -236,6 +274,7 @@ function _update() {
 
   moveSwings()
   movePolice()
+  updateGlass()
 
   // held by a trooper: you can't move, and the chase drone closes in
   if (grab) {
@@ -272,12 +311,15 @@ function _update() {
   p.y += vy
   vyPre = vy
 
+  if (!onGround) p.x += drift   // leaving a swing, you keep its sideways motion
+
   // collide with every placed building
   let wasGround = onGround
   let [x, y, z, nx, ny, nz, gm] = mpush(active.map(b => b.m), p.x, p.y, p.z, R)
   p.x = x; p.y = y; p.z = z
   onGround = gm >= 0 && ny > 0.5 && vy <= 0
   standOn = onGround ? gm : -1
+  if (onGround && !active.some(b => b.swing && b.m == gm)) drift = 0
   if (onGround) {
     vy = 0; airFrames = 0; groundY = p.y - R
     if (!wasGround) {
@@ -322,10 +364,26 @@ function moveSwings() {
     // the cables stay parallel, so the deck moves along an arc: sideways, and up a little at each end
     let a = Math.asin(s.amp / CABLE) * Math.sin(2 * Math.PI * (frame * s.rate + s.ph))
     let ox = CABLE * Math.sin(a), oy = CABLE * (1 - Math.cos(a))
-    if (standOn == b.m && state == 'run' && !grab) { p.x += ox - s.ox; p.y += oy - s.oy }
+    if (standOn == b.m && state == 'run' && !grab) { p.x += ox - s.ox; p.y += oy - s.oy; drift = ox - s.ox }
     s.ox = ox; s.oy = oy
     map_set_pos(b.m, [b.x0 + ox, b.roof - b.t.top + oy, b.z0])
   }
+}
+
+// break a window as the runner goes through it; move the flying glass
+function updateGlass() {
+  for (let b of active) for (let g of b.glass || []) {
+    if (g.broken || p.z < g.z - 0.45 || p.z > g.z + 1) continue
+    if (p.x < b.x0 + 1 || p.x > b.x0 + b.t.w - 1 || p.y < b.roof - 1 || p.y > b.roof + WIN_H) continue
+    g.broken = true; sfx(22)
+    for (let i = 0; i < 40; i++) {
+      shards.push({ x: b.x0 + 1 + rnd(b.t.w - 2), y: b.roof + rnd(WIN_H), z: g.z,
+        vx: rnd(0.1) - 0.05, vy: rnd(0.08), vz: speed * (0.6 + rnd(0.6)),
+        life: 40 + rnd(40), s: 0.08 + rnd(0.12), c: rnd([12, 12, 7, 6, 13]) })
+    }
+  }
+  for (let d of shards) { d.x += d.vx; d.y += d.vy; d.z += d.vz; d.vy -= 0.01; d.life-- }
+  shards = shards.filter(d => d.life > 0)
 }
 
 function movePolice() {
@@ -360,6 +418,7 @@ function checkPolice() {
 
 function die(why) {
   state = 'dead'; cause = why
+  music(-1, 400)
   sfx(why == 'fell' ? 2 : 6)
   let m = flr(travelled)
   if (m > best) { best = m; save({ best }) }
@@ -411,6 +470,14 @@ function _draw() {
     }
   }
   pal(); outline()
+  // unbroken windows: a see-through pane of glass across each tower's window
+  for (let b of active) for (let g of b.glass || []) {
+    if (g.broken) continue
+    fillp(0.6, -1)
+    vox(8, b.x0 + b.t.w / 2, b.roof, g.z, 0, 0, 0, b.t.w - 2, WIN_H, 1)
+    fillp()
+  }
+  for (let d of shards) cube(d.x, d.y, d.z, d.s, d.c)
   fog()
 
   // the shadow: a see-through yellow disc on the roof below, smaller the higher you are

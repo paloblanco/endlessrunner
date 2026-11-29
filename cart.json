@@ -8,6 +8,7 @@
     { "name": "ac-roof", "size": [9, 11, 18], "origin": [0, 0, 0] },
     { "name": "stepped", "size": [9, 11, 20], "origin": [0, 0, 0] },
     { "name": "tower", "size": [5, 10, 10], "origin": [0, 0, 0] },
-    { "name": "swing", "size": [5, 1, 7], "origin": [0, 0, 0] }
+    { "name": "swing", "size": [5, 1, 9], "origin": [0, 0, 0] },
+    { "name": "glass-tower", "size": [14, 34, 24], "origin": [0, 0, 0] }
   ]
 }

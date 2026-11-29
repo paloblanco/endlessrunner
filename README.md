@@ -4,7 +4,7 @@ An endless rooftop runner made in [BLOCKO3D](https://github.com/paloblanco/block
 
 ![screenshot](screenshot.png)
 
-Run across a city at night, jumping from roof to roof. You speed up as you go, and the gaps get wider. A police drone is on your tail, and the further you get, the more police you meet: troopers patrolling the roofs grab and hold you (jump over them), and patrol drones sweep across the gaps (time your jump to go over or under). Further on, some buildings are replaced by metal platforms swinging on cables: time your landing, then ride it. The chase drone: run cleanly and it falls behind, but snag on a rooftop box or wall and it closes in. One life: fall or get caught and it's over.
+Run across a city at night, jumping from roof to roof. You speed up as you go, and the gaps get wider. A police drone is on your tail, and the further you get, the more police you meet: troopers patrolling the roofs grab and hold you (jump over them), and patrol drones sweep across the gaps (time your jump to go over or under). Further on, some buildings are replaced by metal platforms swinging on cables: time your landing, then ride it (later, two in a row). Now and then you crash through the window of a glass tower, run across its office floor and out the other side. The chase drone: run cleanly and it falls behind, but snag on a rooftop box or wall and it closes in. One life: fall or get caught and it's over.
 
 **Play it:** https://paloblanco.github.io/endlessrunner/
 

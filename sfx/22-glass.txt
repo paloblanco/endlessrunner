@@ -1,0 +1,9 @@
+name glass
+speed 2 loop 0 0
+# pitch wave volume effect
+60 6 7 5
+55 6 6 5
+58 6 5 5
+50 6 4 5
+54 6 3 5
+47 6 2 5
