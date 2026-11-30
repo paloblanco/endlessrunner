@@ -375,7 +375,9 @@ function updateGlass() {
   for (let b of active) for (let g of b.glass || []) {
     if (g.broken || p.z < g.z - 0.45 || p.z > g.z + 1) continue
     if (p.x < b.x0 + 1 || p.x > b.x0 + b.t.w - 1 || p.y < b.roof - 1 || p.y > b.roof + WIN_H) continue
-    g.broken = true; sfx(22)
+    g.broken = true; g.flash = 2
+    sfx(22); sfx(23)   // two layers at once: the crack and the tinkle
+    freeze(2)          // a two-frame hit-stop for impact (the pane flashes white meanwhile)
     for (let i = 0; i < 40; i++) {
       shards.push({ x: b.x0 + 1 + rnd(b.t.w - 2), y: b.roof + rnd(WIN_H), z: g.z,
         vx: rnd(0.1) - 0.05, vy: rnd(0.08), vz: speed * (0.6 + rnd(0.6)),
@@ -472,7 +474,14 @@ function _draw() {
   pal(); outline()
   // unbroken windows: a see-through pane of glass across each tower's window
   for (let b of active) for (let g of b.glass || []) {
-    if (g.broken) continue
+    if (g.broken && !(g.flash > 0)) continue
+    if (g.flash > 0) {
+      // just broken: the whole pane flashes solid white for two frames
+      for (let i = 0; i < 32; i++) pal(i, 7)
+      vox(8, b.x0 + b.t.w / 2, b.roof, g.z, 0, 0, 0, b.t.w - 2, WIN_H, 1)
+      pal(); g.flash--
+      continue
+    }
     fillp(0.6, -1)
     vox(8, b.x0 + b.t.w / 2, b.roof, g.z, 0, 0, 0, b.t.w - 2, WIN_H, 1)
     fillp()

@@ -169,4 +169,7 @@ for y in range(8):
         c = 7 if (x + y) in (5, 6, 11) else 12               # two diagonal glints
         pane.append((x, x, y, y, 4, 4, c))
 vox(8, "glass", pane)
-sfx(22, "glass", 2, [(60, 6, 7, 5), (55, 6, 6, 5), (58, 6, 5, 5), (50, 6, 4, 5), (54, 6, 3, 5), (47, 6, 2, 5)])
+# the shatter: a loud crack then a long tinkle, played on two channels at once (with "glass-crack") to be louder
+sfx(22, "glass", 5, [(63, 6, 7, 0), (60, 6, 7, 0), (57, 6, 7, 5), (61, 6, 7, 5), (55, 6, 6, 5), (59, 6, 6, 5),
+                     (52, 6, 5, 5), (57, 6, 5, 5), (50, 6, 4, 5), (54, 6, 3, 5), (48, 6, 2, 5), (52, 6, 1, 5)])
+sfx(23, "glass-crack", 3, [(40, 6, 7, 3), (44, 6, 7, 3), (36, 6, 6, 5), (62, 4, 4, 5), (58, 4, 3, 5), (63, 4, 2, 5)])
