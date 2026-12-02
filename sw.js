@@ -1,5 +1,5 @@
-// BLOCKO3D: keeps this game's files on the device so it plays offline (build b8b80eea)
-const CACHE = 'b3d-' + self.registration.scope + '-b8b80eea';
+// BLOCKO3D: keeps this game's files on the device so it plays offline (build 059e14fd)
+const CACHE = 'b3d-' + self.registration.scope + '-059e14fd';
 const FILES = ["./","index.html","neon-escape.js","manifest.webmanifest","icon-192.png","icon-512.png"];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

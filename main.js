@@ -290,7 +290,7 @@ function _update() {
 
   // forward, faster the further you go (none while knocked back)
   speed = min(SPEED_MAX, SPEED0 + travelled * SPEED_GAIN)
-  let z0 = p.z
+  let z0 = p.z, x0 = p.x, y0 = p.y   // where this frame's move starts
   if (knockT > 0) knockT--
   else {
     p.z += speed
@@ -313,10 +313,21 @@ function _update() {
 
   if (!onGround) p.x += drift   // leaving a swing, you keep its sideways motion
 
-  // collide with every placed building
+  // collide with every placed building, in small steps. mpush pushes a sphere out through the
+  // nearest face of a block, so a move longer than the radius (a fast fall) could sink the centre
+  // into a roof block near its edge and push it out sideways: a snap to the side on landing.
+  // Steps of at most half the radius keep the centre out of the blocks.
   let wasGround = onGround
-  let [x, y, z, nx, ny, nz, gm] = mpush(active.map(b => b.m), p.x, p.y, p.z, R)
-  p.x = x; p.y = y; p.z = z
+  let maps = active.map(b => b.m)
+  let dx = p.x - x0, dy = p.y - y0, dz = p.z - z0
+  let steps = max(1, ceil(max(abs(dx), abs(dy), abs(dz)) / (R * 0.5)))
+  p.x = x0; p.y = y0; p.z = z0
+  let nx = 0, ny = 0, nz = 0, gm = -1
+  for (let i = 0; i < steps; i++) {
+    let r = mpush(maps, p.x + dx / steps, p.y + dy / steps, p.z + dz / steps, R)
+    p.x = r[0]; p.y = r[1]; p.z = r[2]
+    if (r[3] || r[4] || r[5]) { nx = r[3]; ny = r[4]; nz = r[5]; gm = r[6] }   // the last push this frame
+  }
   onGround = gm >= 0 && ny > 0.5 && vy <= 0
   standOn = onGround ? gm : -1
   if (onGround && !active.some(b => b.swing && b.m == gm)) drift = 0
